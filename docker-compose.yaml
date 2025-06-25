@@ -1,0 +1,62 @@
+services:
+
+  # JupyterHub
+  jupyterhub-db:
+    image: mysql:9.1
+    container_name: jupyterhub-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: jupyterhub_db
+    ports:
+      - 33060:33060
+      - 3306:3306
+    volumes:
+      - jupyterhub-mysql-data:/var/lib/mysql
+    networks:
+      - platform-network
+    healthcheck:
+      test: ["CMD", "mysqladmin" ,"ping", "-h", "localhost", "-u", "root", "-proot"]
+      interval: 10s
+      timeout: 2s
+      retries: 2
+      start_period: 5s
+
+  jupyterhub:
+    build:
+      context: ./hub
+      dockerfile: Dockerfile
+      args:
+        JUPYTERHUB_VERSION: 5.2 # latest
+    image: jupyterhub
+    container_name: jupyterhub
+    # command: jupyterhub -f /srv/jupyterhub/jupyterhub_config.py --debug
+    environment:
+      LOCAL_VOLUME: ${LOCAL_VOLUME:-/mnt/shared}
+    deploy:
+      resources:
+        limits:
+          cpus: 2
+          memory: 1G
+        reservations:
+          cpus: 1
+          memory: 512M
+    ports:
+      - 8000:8000
+    volumes:
+      - ./hub/jupyterhub_config.py:/srv/jupyterhub/jupyterhub_config.py:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /etc/passwd:/etc/passwd:ro
+      - /etc/group:/etc/group:ro
+      - /etc/shadow:/etc/shadow:ro
+    depends_on:
+      jupyterhub-db:
+        condition: service_healthy
+    networks:
+      - platform-network
+
+networks:
+  platform-network:
+    name: platform-network
+
+volumes:
+    jupyterhub-mysql-data:
