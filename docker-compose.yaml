@@ -54,9 +54,109 @@ services:
     networks:
       - platform-network
 
+  # Spark
+  spark-master:
+    image: spark:4.1.2-scala2.13-java21-python3-ubuntu
+    command: /opt/spark/bin/spark-class org.apache.spark.deploy.master.Master
+    container_name: spark-master
+    environment:
+      SPARK_MASTER_PORT: 7077
+      SPARK_PUBLIC_DNS: localhost
+      SPARK_MASTER_OPTS: "-Dspark.ui.reverseProxy=true  -Dspark.ui.reverseProxyUrl=http://localhost:8080"
+    deploy:
+      resources:
+        limits:
+          cpus: 1
+          memory: 512M
+        reservations:
+          cpus: '0.5'
+          memory: 256M
+    ports:
+      - 8080:8080
+      - 7077:7077
+    volumes:
+      - /mnt/shared:/home/jovyan/shared
+    networks:
+      - platform-network
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "echo 'int c = java.net.http.HttpClient.newHttpClient().send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(\"http://localhost:8080\")).build(), java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode(); System.exit(c == 200 ? 0 : 1);' | jshell -s -"
+        ]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+
+  spark-worker:
+    image:  spark:4.1.2-scala2.13-java21-python3-ubuntu
+    command: /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077
+    container_name: spark-worker
+    environment:
+      SPARK_MODE: worker
+      SPARK_WORKER_CORES: 8
+      SPARK_WORKER_MEMORY: 8G
+      SPARK_MASTER_URL: "spark://spark-master:7077"
+      SPARK_WORKER_OPTS: "-Dspark.ui.reverseProxy=true -Dspark.ui.reverseProxyUrl=http://localhost:8080"
+      AWS_CONFIG_FILE: "/home/jovyan/shared/aws/config"
+      AWS_PROFILE: "lake"
+      AWS_REGION: "ap-southeast-1"
+      AWS_STS_REGIONAL_ENDPOINTS: "regional"
+    deploy:
+      resources:
+        limits:
+          cpus: 8
+          memory: 8G
+        reservations:
+          cpus: 4
+          memory: 4G
+    volumes:
+      - /mnt/shared:/home/jovyan/shared
+    networks:
+      - platform-network
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    depends_on:
+      spark-master:
+        condition: service_healthy
+
+  # Iceberg
+  iceberg-db:
+    image: mysql:9.1
+    container_name: iceberg-mysql
+    # restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: iceberg
+      MYSQL_USER: iceberg
+      MYSQL_PASSWORD: icebergpassword
+    ports:
+      - "3307:3306"
+    volumes:
+      - iceberg-mysql-data:/var/lib/mysql
+    networks:
+      - platform-network
+
+  # airflow:
+  #   image: airflow
+  #   # environment:
+  #   deploy:
+  #     resources:
+  #       limits:
+  #         cpus: 8
+  #         memory: 8G
+  #       reservations:
+  #         cpus: 4
+  #         memory: 4G
+  #   volumes:
+  #     - /mnt/shared:/home/jovyan/shared
+
 networks:
   platform-network:
     name: platform-network
 
 volumes:
     jupyterhub-mysql-data:
+    iceberg-mysql-data:
